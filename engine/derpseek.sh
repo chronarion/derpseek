@@ -1,16 +1,19 @@
 #!/bin/bash
-# Derpseek: serve DeepSeek-V4.1-Flash-1017 on one DGX Station GB300 alone (no second GPU) as an OpenAI-compatible
-# endpoint. vLLM 0.32 with the dsv41 engine's kernels and whole-step graphs; the experts that do not fit in HBM stay
-# exact in pinned host memory and MegaMoE reads them over NVLink-C2C (profiles/*.env: ROWMAP, DERPSEEK_MODE=exact).
+# Derpseek: serve DeepSeek-V4.1-Flash (the 1214 release; 1017 works too) on one DGX Station GB300 alone (no second GPU)
+# as an OpenAI-compatible endpoint. vLLM 0.32 with the dsv41 engine's kernels and whole-step graphs; the experts that do
+# not fit in HBM stay exact in pinned host memory and MegaMoE reads them over NVLink-C2C (profiles/*.env: ROWMAP,
+# DERPSEEK_MODE=exact).
 #   derpseek.sh up [PROFILE]    start the server (PROFILE = profiles/PROFILE.env, default: exact)
 #   derpseek.sh down | status | logs
-# Needs: a dsv41 checkout with its runtime built (DSV41=path, ./build.sh run once there), the checkpoint at MODEL,
-# Docker with the NVIDIA CDI device of the GB300, the vLLM 0.32 aarch64 image.
+# CHECKPOINT=1214|1017|auto (default auto; dsv41's checkpoint.sh): which release MODEL holds; it sets the chat
+# tokenizing, the sampling defaults and the profiles' per-release choices (rowmap, draft reshape).
+# Needs: a dsv41 checkout (1.12 or later) with its runtime built (DSV41=path, ./build.sh run once there), the checkpoint
+# at MODEL, Docker with the NVIDIA CDI device of the GB300, the vLLM 0.32 aarch64 image.
 set -u
 D=$(cd "$(dirname "$0")" && pwd)
 DSV41=${DSV41:-$D/../../dsv41/engine}
 RUNTIME=${RUNTIME:-$DSV41/runtime}
-MODEL=${MODEL:-/models/DeepSeek-V4.1-Flash-1017}
+MODEL=${MODEL:-/models/DeepSeek-V4.1-Flash-1214}
 STATE=${STATE:-$D/state}
 IMG=${IMG:-vllm/vllm-openai:v0.32.0-aarch64}
 gpu_uuid() { nvidia-smi --query-gpu=name,uuid --format=csv,noheader | awk -F', ' -v n="$1" 'index($1, n) { print $2; exit }'; }
@@ -80,6 +83,8 @@ main() {
     -v $DSV41/patches/vllm/sampling_params.py:/usr/local/lib/python3.12/dist-packages/vllm/sampling_params.py:ro \
     -v $DSV41/patches/vllm/deepseek_v41.py:/usr/local/lib/python3.12/dist-packages/vllm/tokenizers/deepseek_v41.py:ro \
     -v $DSV41/patches/vllm/detokenizer.py:/usr/local/lib/python3.12/dist-packages/vllm/v1/engine/detokenizer.py:ro \
+    -v $DSV41/patches/vllm/parser_deepseek_v41.py:/usr/local/lib/python3.12/dist-packages/vllm/parser/deepseek_v41.py:ro \
+    ${VLLM_DSV41_STRUCTURAL_DSML:+-e VLLM_DSV41_STRUCTURAL_DSML=$VLLM_DSV41_STRUCTURAL_DSML} \
     $(env | grep -o "^DSV41_[A-Z0-9_]*" | sed "s/^/-e /" | tr "\n" " ") \
     $(env | grep -o "^DERPSEEK_[A-Z0-9_]*" | sed "s/^/-e /" | tr "\n" " ") \
     -v $RUNTIME/hook:/w:ro -v $D/hook/mega_peer_hook.py:/w/mega_peer_hook.py:ro \
@@ -90,7 +95,7 @@ main() {
     -e HF_HUB_OFFLINE=1 -e VLLM_LOGGING_LEVEL=INFO -e CUDA_LOG_FILE=stderr -e PYTORCH_CUDA_ALLOC_CONF=pinned_max_round_threshold_mb:512 \
     -e MEGA_ROWMAP=/derpseek/rowmaps/$ROWMAP -e DS41_FASTPATH=$FASTPATH -e DS41_GPU_RESERVE_MIB=0 -e DERPSEEK_SOLO=1 \
     --entrypoint /usr/bin/numactl $IMG --membind=0 \
-    vllm serve --model /model --served-model-name deepseek-v4.1-flash deepseek DeepSeek-V4.1-Flash derpseek --trust-remote-code \
+    vllm serve --model /model --served-model-name deepseek-v4.1-flash deepseek DeepSeek-V4.1-Flash derpseek deepseek-v4.1-flash-$CHECKPOINT --trust-remote-code \
     --tensor-parallel-size 1 --moe-backend deep_gemm_mega_moe --enable-expert-parallel \
     --worker-cls derpseek_engine.worker.DerpseekWorker \
     --engram-config '{"cpu_offload": true, "use_thp": true}' --max-model-len $MAXLEN --max-num-seqs ${MAX_NUM_SEQS:-32} \
@@ -103,7 +108,7 @@ main() {
     --cudagraph-capture-sizes ${CAPTURE_SIZES:-1 2 4 6 8 12 16 18 20 24 28 32 36 40 48 56 64 72 80 96 128 144 160 192 224 256} ${EXTRA_CAPTURE_SIZES:-} \
     ${KV_OFFLOAD_GB:+--kv-offloading-backend native --kv-offloading-size $KV_OFFLOAD_GB} \
     ${KV_CACHE_BYTES:+--kv-cache-memory-bytes $KV_CACHE_BYTES} \
-    --override-generation-config '{"temperature": 1.0, "top_p": 0.95}' \
+    --override-generation-config "$(dsv41_generation_defaults $CHECKPOINT)" \
     --default-chat-template-kwargs '{"reasoning_effort":"high"}' \
     --host 0.0.0.0 --port $PORT >/dev/null || return 1
   for i in $(seq 1 240); do
@@ -132,6 +137,11 @@ case "${1:-}" in
     [ -f "$P" ] || { echo "no profile $P"; exit 2; }
     [ -d "$RUNTIME/fastpath" ] || { echo "no dsv41 runtime at $RUNTIME: run build.sh in the dsv41 checkout first"; exit 2; }
     [ -f "$MODEL/model.safetensors.index.json" ] || { echo "no checkpoint at MODEL=$MODEL"; exit 2; }
+    [ -f "$DSV41/checkpoint.sh" ] || { echo "the dsv41 checkout at DSV41=$DSV41 is older than 1.12: update it and run its build.sh"; exit 2; }
+    . "$DSV41/checkpoint.sh"
+    dsv41_checkpoint "$MODEL" || exit 2
+    export DSV41_CHECKPOINT=$CHECKPOINT   # read by dsv41's chat tokenizer (patches/vllm/deepseek_v41.py)
+    log "checkpoint: DeepSeek-V4.1-Flash-$CHECKPOINT ($CKPT_RULE)"
     set -a; . "$P"; set +a
     down; main ;;
   down) down ;;

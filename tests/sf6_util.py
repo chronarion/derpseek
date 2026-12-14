@@ -28,9 +28,9 @@ _KEEP = []                      # counters tensors of the tables built below
 
 
 def scales(n, rows, groups, g, dev):
-    """UE8M0 scale bytes [n, rows, groups] over the checkpoint's whole range 117..127 (r23a/scan-full.json): a base per
-    output row in 117..124 plus 0..3 (how the checkpoint's rows look), so every byte value occurs"""
-    base = torch.randint(117, 125, (n, rows, 1), device=dev, generator=g)
+    """UE8M0 scale bytes [n, rows, groups] over both releases' whole range 116..127 (full scans: 1017 117..127, 1214
+    116..127): a base per output row in 116..124 plus 0..3 (how the checkpoints' rows look), so every byte value occurs"""
+    base = torch.randint(116, 125, (n, rows, 1), device=dev, generator=g)
     return (base + torch.randint(0, 4, (n, rows, groups), device=dev, generator=g)).to(torch.uint8)
 
 

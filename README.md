@@ -1,11 +1,13 @@
 # Derpseek
 
-Very fast serving of DeepSeek-V4.1-Flash-1017 on a single DGX Station GB300, built around the MegaMoE kernel.
+Very fast serving of DeepSeek-V4.1-Flash (the 1214 release; 1017 works too) on a single DGX Station GB300, built around
+the MegaMoE kernel.
 
 ## What is Derpseek
 
-Derpseek serves DeepSeek-V4.1-Flash-1017 from one DGX Station GB300 with no second GPU: about 338 tokens per second
-for a single conversation and 1,734 for sixteen at once, with every expert computed exactly as DeepSeek ships it.
+Derpseek serves DeepSeek-V4.1-Flash (the 1214 release; 1017 works too) from one DGX Station GB300 with no second GPU:
+about 346 tokens per second for a single conversation and 1,769 for sixteen at once, with every expert computed exactly
+as DeepSeek ships it.
 
 It is built around MegaMoE, DeepGEMM's mixture-of-experts kernel, which does a whole expert layer in one launch on all
 of the GPU's cores. The model does not fit in the GB300's memory (about 285 GiB of weights against 250.7 GiB), so
@@ -18,23 +20,34 @@ that do not fit on a second card, an RTX PRO 6000; most DGX Stations do not have
 ## How fast is it
 
 Local Inference Lab's [standard benchmark](https://github.com/local-inference-lab/llm-inference-bench) (`lil-bench`
-1.7.1, `standard/1`), GB300 only: decode tokens per second with no prompt context, prompt reading in tokens per second
-for a 32K / 128K-token prompt, and how far each profile's next-token probabilities are from the official model's (KLD,
-lower is closer; measured one conversation at a time, which understates the lossy profiles on a busy server, [see
-below](#about-the-kld-figures)). The profiles are explained [below](#what-the-profiles-do).
+1.7.1, `standard/1`), GB300 only, on the 1214 release of the model with its model card's sampling defaults: decode
+tokens per second with no prompt context, prompt reading in tokens per second for a 32K / 128K-token prompt, and how far
+each profile's next-token probabilities are from the official model's (KLD, lower is closer; measured one conversation
+at a time through the decode step as the server runs it, [see below](#about-the-kld-figures)). The profiles are
+explained [below](#what-the-profiles-do).
 
 | profile | 1 request | 8 requests | 16 requests | prompt reading 32K / 128K | KLD vs the official model |
 |---|---|---|---|---|---|
-| `exact` (default) | 340.8 | 1,185.1 | 1,743.1 | 67,849 / 72,613 | none added |
-| `lossy-fast` | 365.7 | 1,333.5 | 1,906.9 | 66,240 / 70,307 | 0.028 |
-| `wavefront-fast` | 358.3 | 1,323.1 | 1,875.5 | 65,980 / 70,160 | 0.030 |
-| dsv41 `default` (lossless), GB300 + RTX PRO 6000, for comparison | 376 | 1,337 | – | 75K | none added |
+| `exact` (default) | 345.6 | 1,204.2 | 1,769.0 | 65,650 / 70,833 | none added |
+| `lossy-fast` | 378.7 | 1,356.7 | 1,955.9 | – | 0.036 |
+| `wavefront-fast` | 367.4 | 1,358.3 | 1,959.0 | – | 0.037 |
+| dsv41 `default` (lossless), GB300 + RTX PRO 6000, for comparison | 368.3 | 1,380.8 | 1,953.8 | 73,109 / 74,222 | none added |
 
-(1.11 `exact`: the full standard/1 run. 1.10: 337.6 / 1,168.5 / 1,742.2, 66,887 / 71,506.)
-1.11 finds 4.2 GiB of GPU memory that the server reserved but never used, and keeps 240 more experts in GPU memory in
-it (12 per layer in layers 20-39), with room for the same context as before. The memory was a work area for reading
-prompts, sized for four 1M-token prompts at once where one is enough, and a reserve for the captured decode steps
-about seven times larger than they need. Many unrelated conversations at once are 8% faster (below);
+(1.12: `exact` and dsv41 `default` the full standard/1 run; `lossy-fast` and `wavefront-fast` lil-bench's C1 / C8 / C16
+cells with no context, their prompt reading not measured on 1214. On the 1017 release, 1.11: `exact` 340.8 / 1,185.1 /
+1,743.1 and 67,849 / 72,613; `lossy-fast` 365.7 / 1,333.5 / 1,906.9; `wavefront-fast` 358.3 / 1,323.1 / 1,875.5; dsv41
+`default` 376 / 1,337 / –, 75K. 1.11's KLD figures for the two lossy profiles, 0.028 and 0.030, were measured without
+their expert drop and understated the loss: [see below](#about-the-kld-figures).)
+
+1.12 serves the 1214 release at 1.11's speed on 1017: one run of lil-bench gives decoding about 1.5% faster (345.6 /
+1,204.2 / 1,769.0 against 340.8 / 1,185.1 / 1,743.1) and prompt reading about 3% slower (65,650 / 70,833 against
+67,849 / 72,613). Nothing in the engine changed for the new weights, and the expert maps are 1.11's: maps rebuilt
+from 1214's routing would keep the same share of picks in GPU memory ([design notes](docs/design.md)).
+
+On the 1017 release: 1.11 finds 4.2 GiB of GPU memory that the server reserved but never used, and keeps 240 more
+experts in GPU memory in it (12 per layer in layers 20-39), with room for the same context as before. The memory was a
+work area for reading prompts, sized for four 1M-token prompts at once where one is enough, and a reserve for the
+captured decode steps about seven times larger than they need. Many unrelated conversations at once are 8% faster (below);
 lil-bench, whose conversations are alike, is about the same. Prompts also read about 2% faster: a fused step built for
 decoding was slow on long prompts, and prompts now take the standard path. Everything stays exact.
 1.10 moves the input word-embedding table (1.2 GiB) out of GPU memory into the CPU's memory, read in place with the
@@ -56,16 +69,18 @@ about 3.5% faster than 1.7, on lil-bench the same.
 next step instead of a step or two later (in one server with it off and on, 8 requests +3.6% and 16 requests +4.5%).
 `lossy-fast` and `wavefront-fast` were measured before (1.4 and 1.6).
 
-`exact` with a long prompt already in context, decode tokens per second:
+`exact` with a long prompt already in context, decode tokens per second (1214):
 
 | prompt context | 1 request | 8 requests | 16 requests |
 |---|---|---|---|
-| none | 340.8 | 1,185.1 | 1,743.1 |
-| 64K tokens | 328.0 | 1,138.2 | 1,740.9 |
-| 128K tokens | 337.7 | 1,137.9 | 1,699.4 |
+| none | 345.6 | 1,204.2 | 1,769.0 |
+| 64K tokens | 330.5 | 1,149.1 | 1,720.4 |
+| 128K tokens | 328.8 | 1,152.2 | 1,713.7 |
+
+(On 1017, 1.11: 340.8 / 1,185.1 / 1,743.1, 328.0 / 1,138.2 / 1,740.9 and 337.7 / 1,137.9 / 1,699.4.)
 
 lil-bench's prompt repeats 20 sentences; prompts of varied text (exam questions, source code) read at 50.7-58.9K tokens
-per second on `exact` in our own test.
+per second on `exact` in our own test (1017).
 
 **Many unrelated conversations at once.** lil-bench's conversations are alike, so they mostly need the same experts.
 Conversations on unrelated text (code, a wiki article, a chat, math, Chinese) together need far more experts than the
@@ -75,9 +90,10 @@ test vary by up to ~10%, so compare releases with care):
 
 | profile | 8 conversations | 16 conversations |
 |---|---|---|
-| `exact` | 748 / 765 (1.10 the same day: 696 / 703) | 840 / 864 (1.10 the same day: 786 / 786) |
-| `lossy-fast` | 813 | 951 |
-| `wavefront-fast` | 836 | 1,038-1,040 (two runs) |
+| `exact`, 1214 (1.12) | 712 (one run) | 833 (one run) |
+| `exact`, 1017 (1.11) | 748 / 765 (1.10 the same day: 696 / 703) | 840 / 864 (1.10 the same day: 786 / 786) |
+| `lossy-fast`, 1017 | 813 | 951 |
+| `wavefront-fast`, 1017 | 836 | 1,038-1,040 (two runs) |
 
 Context: up to 1,048,576 tokens per request. The KV cache holds 2,772,496 tokens in all (about 2.4 KB per token), shared
 by the requests running at once: two 1M-token conversations, or sixteen at 128K, with room to spare.
@@ -89,7 +105,7 @@ by the requests running at once: two 1M-token conversations, or sixteen at 128K,
   experts' 4-bit weights) and adds the results back, keeping every core of the GPU busy instead of running a chain of
   separate kernels.
 - **The experts that matter stay in GPU memory.** Layers 0-19 keep 320 of their 384 experts in GPU memory and layers
-  20-39 keep 267 (264 in 1.9, 256 before): the experts every kind of text uses (since 1.8 chosen over ten kinds of text, from code and
+  20-39 keep 279 (267 in 1.10, 264 in 1.9, 256 before): the experts every kind of text uses (since 1.8 chosen over ten kinds of text, from code and
   tables to Chinese, Japanese and Korean, instead of six), plus 96 slots per layer that follow what the current
   conversations need. The first half gets more because it reads every token of a prompt; the second half reads only a
   prompt's last 128 tokens. Between steps, an expert that was just read from CPU memory is copied into the least
@@ -127,12 +143,12 @@ tokens, usually as a token's weakest picks): [docs/rare-experts.md](docs/rare-ex
 
 The profiles differ mainly in one decision: what a decode step does when it needs an expert that is not in GPU memory.
 
-| profile | an expert that is not in GPU memory | other changes | KLD |
+| profile | an expert that is not in GPU memory | other changes | KLD (1214, one conversation) |
 |---|---|---|---|
 | `exact` (default) | read from CPU memory, exactly; the step waits for it when it has to | none | none added |
-| `lossy-fast` | as `exact` | two of dsv41's lossy speed options | 0.028 |
-| `wavefront-fast` | read while that costs no waiting; beyond that, the weakest are skipped for that step | as `lossy-fast` | 0.030 |
-| `lossy-fast-prefill` | as `lossy-fast` | more of the prompt-side experts in GPU memory | 0.028 |
+| `lossy-fast` | as `exact` | two of dsv41's lossy speed options | 0.036 |
+| `wavefront-fast` | read while that costs no waiting; beyond that, the weakest are skipped for that step | as `lossy-fast` | 0.037 |
+| `lossy-fast-prefill` | as `lossy-fast` | more of the prompt-side experts in GPU memory | as `lossy-fast` |
 
 **`exact`** is the default and the main profile. It adds no error: every expert is computed at official precision, and
 reading an expert from CPU memory, or from the prompt staging area, gives the same bits as reading it from GPU memory
@@ -155,27 +171,37 @@ conversations it is 3% / 9% faster. Under load it adds the most error of the thr
 and Korean text ([below](#about-the-kld-figures)), so it suits many unrelated conversations and little else. Its output depends a little on which experts earlier requests left in GPU memory,
 so two identical requests can come out differently: dsv41's API check that compares a request on the fast path with
 the same request on the stock path, token for token, passed 24 of 25 (every other release check passed). `skip-fast`,
-its cruder form before 1.6, skipped every such pick (KLD 0.041).
+its cruder form before 1.6, skipped every such pick (KLD 0.041 on 1017, measured as 1.11's figures were).
 
 **`lossy-fast-prefill`** keeps more of the prompt-side experts in GPU memory (layers 0-19: 352 of 384, layers 20-39:
 224), for prompt-heavy work at `lossy-fast`'s KLD.
 
 ### About the KLD figures
 
-The lossy profiles' KLD figures in the tables above come from dsv41's measurement, which feeds one conversation at a
-time through the decode path. That understates them on a busy server. What the lossy profiles skip depends on
-everything else running in the same step and on what is in GPU memory at that moment: `lossy-fast` skips a pick only
-when no other request in the step needs that expert (with a single conversation, that is always true), and
-`wavefront-fast` skips more when many unrelated conversations miss at once (with a single conversation, it rarely has
-to). So we now also measure them with many conversations decoding together (below). `exact` is not affected: it adds
-no error, which is checked bit for bit rather than measured. With 30 requests at once, both lossy profiles answered
-every `estonia` and `hotel-lights` sample correctly (above); those 30 requests share one prompt, so they need similar
-experts and do not test the unrelated-traffic case.
+The lossy profiles' KLD figures in the tables above come from dsv41's measurement: one conversation at a time through
+the decode step as the server runs it, the drafter's guesses replaced by the true next tokens (3 per step), 8,160 tokens
+over 16 windows of chat, code, math, Wikipedia and Chinese, against DeepSeek's own inference code. On 1214 (1.12):
+`lossy-fast` 0.036, with the decode step's kernels launched one by one under the server's decode routing (which experts
+sit in GPU memory does not change `lossy-fast`'s numbers); `wavefront-fast` 0.037, on the decode step captured as one
+graph, with the residency manager moving experts after every step as in serving. Measured the same way with the drop
+switched off, `lossy-fast` reads 0.019, the lossless engine's level, so the drop adds about 0.017 at one conversation.
 
-First results from the new measurement (`bench/deb`): 16 windows of text (ordinary text, and three degenerate kinds:
-random tokens, shuffled text, text that switches topic every 64 tokens) decoded through the served path one
-conversation at a time and 16 at a time, each compared with an `exact` run on the same tokens. A second `exact` run
-gives the engine's own run-to-run noise. KLD against `exact`, ordinary text / the degenerate kinds:
+1.11's KLD figures for the lossy profiles (0.028 and 0.030, on 1017) were measured on a route where the expert drop
+did not run, so they understated the loss; 1.12's figures are measured as served.
+
+What the lossy profiles skip depends on everything else running in the same step and on what is in GPU memory at that
+moment. `lossy-fast` skips a token's two weakest picks only when no other token in the step uses those experts, so it
+skips the most with one conversation: dsv41's `fast`, which uses the same rule, reads 0.037 at one request and 0.027
+at 16 on 1214. `wavefront-fast` also skips experts in CPU memory when reading them would make the step wait, which
+happens more when many unrelated conversations miss at once. So we also measure them with many conversations decoding
+together (below). `exact` is not affected: it adds no error, which is checked bit for bit rather than measured. With
+30 requests at once, both lossy profiles answered every `estonia` and `hotel-lights` sample correctly (above); those
+30 requests share one prompt, so they need similar experts and do not test the unrelated-traffic case.
+
+First results from the new measurement (`bench/deb`, on the 1017 release): 16 windows of text (ordinary text, and
+three degenerate kinds: random tokens, shuffled text, text that switches topic every 64 tokens) decoded through the
+served path one conversation at a time and 16 at a time, each compared with an `exact` run on the same tokens. A second
+`exact` run gives the engine's own run-to-run noise. KLD against `exact`, ordinary text / the degenerate kinds:
 
 | | one at a time | 16 at a time |
 |---|---|---|
@@ -183,11 +209,13 @@ gives the engine's own run-to-run noise. KLD against `exact`, ordinary text / th
 | `lossy-fast` | 0.012 / 0.034-0.045 | 0.020 / 0.052-0.057 |
 | `wavefront-fast` | 0.014 / 0.038-0.043 | 0.029 / 0.060-0.064 |
 
-One at a time, both lossy profiles are within the noise; 16 at a time they are not.
+One at a time, both lossy profiles are within the noise; 16 at a time they are not. (Open: these one-at-a-time runs
+used the route on which, one conversation at a time, the expert drop may not run, as with 1.11's KLD figures above.
+They have not been re-run, so treat that column's lossy rows with care.)
 
-The full bench (`bench/deb`, 1.8) does the same over eleven kinds of text, 2,048-token windows each, 16 conversations
-at once. KLD against `exact` (a second `exact` run is the noise; these are against `exact`, not the official model, so
-they do not add up with the tables above):
+The full bench (`bench/deb`, 1.8, on the 1017 release; not re-run for 1214) does the same over eleven kinds of text,
+2,048-token windows each, 16 conversations at once. KLD against `exact` (a second `exact` run is the noise; these are
+against `exact`, not the official model, so they do not add up with the tables above):
 
 | kind of text | noise (`exact` again) | `lossy-fast` | `wavefront-fast` |
 |---|---|---|---|
@@ -248,46 +276,59 @@ sublayer late instead of cutting it (`deferred-fast`: KLD 0.035 at `lossy-fast`'
 
 ### Answer quality on `exact`
 
-On the GB300 alone (GPQA and tool-eval-bench through the lil-bench client on 1.4, GSM8K in the 1.5, 1.8 and 1.9
-release checks, lil-bench's `estonia` and `hotel-lights` task profiles on 1.6):
+On the GB300 alone. GSM8K in the 1.12 release check on the 1214 release; the other rows on the 1017 release (GPQA and
+tool-eval-bench through the lil-bench client on 1.4, lil-bench's `estonia` and `hotel-lights` task profiles on 1.6):
 
 | test | result |
 |---|---|
-| GPQA Diamond (198 graduate-level science questions, temperature 0, reasoning effort high, up to 262K output tokens) | 90.4% (179/198; 95% interval 85.5-93.8%): physics 96.5%, chemistry 86.0%, biology 84.2%. 3 answers still ran out of tokens while reasoning and count as wrong. `lossy-fast` scored 92.4% (183/198) in 1.1: four questions apart is within run-to-run noise |
-| [tool-eval-bench](https://github.com/SeraphimSerapis/tool-eval-bench) (commit 570951a, community leaderboard settings, Hard Mode on) | 89/100 (164/184 points; 78 of 92 scenarios pass): Hard Mode 76%, safety and boundaries 85%, deployability 88 (median turn 0.9 s); 3 safety warnings (TC-74, TC-89, TC-92). `lossy-fast` scored 91/100 in 1.0: the engine is not bit-reproducible run to run, so a couple of points either way are noise |
-| GSM8K (200 questions, dsv41's checker) | 1.9: 195/200 at temperature 1, 193/200 greedy (1.8: 194/200, 194/200; 1.5: 196/200, 194/200) |
+| GPQA Diamond (198 graduate-level science questions, temperature 0, reasoning effort high, up to 262K output tokens) | 1017: 90.4% (179/198; 95% interval 85.5-93.8%): physics 96.5%, chemistry 86.0%, biology 84.2%. 3 answers still ran out of tokens while reasoning and count as wrong. `lossy-fast` scored 92.4% (183/198) in 1.1: four questions apart is within run-to-run noise |
+| [tool-eval-bench](https://github.com/SeraphimSerapis/tool-eval-bench) (commit 570951a, community leaderboard settings, Hard Mode on) | 1017: 89/100 (164/184 points; 78 of 92 scenarios pass): Hard Mode 76%, safety and boundaries 85%, deployability 88 (median turn 0.9 s); 3 safety warnings (TC-74, TC-89, TC-92). `lossy-fast` scored 91/100 in 1.0: the engine is not bit-reproducible run to run, so a couple of points either way are noise |
+| GSM8K (200 questions, dsv41's checker) | 1214, 1.12: 193/200 at temperature 1, 193/200 greedy (on 1017: 1.9 195/200 at temperature 1, 193/200 greedy; 1.8 194/200, 194/200; 1.5 196/200, 194/200) |
 | lil-bench `estonia` (a 134,187-token packet of documents with planted decoys; name the country a vendor is in; 30 samples, 30 at once, temperature 1) | 30/30, none fell for a decoy; median answer 1,234 tokens |
 | lil-bench `hotel-lights` (a short numeric reasoning puzzle; 30 samples, 30 at once, temperature 1) | 30/30; median answer 14,882 tokens |
 
 `lossy-fast` and `wavefront-fast` also answered all 30 `estonia` and all 30 `hotel-lights` samples correctly. These two
-tests were run once, on 1.6; they are not repeated for every release.
+tests were run once, on 1.6 (1017); they are not repeated for every release.
 
-Release checks on `exact` 1.9 (dsv41's set, GB300 alone): question answering 6/6, tool calls 2/2, response ordering under
-concurrency (96/96, 192/192, and 24/24 right after a 975K-token prompt), API behaviour 25/25, 16 simultaneous 30K-token
-prompts, a 5-minute 6-agent stress run, GSM8K (above), and needle retrieval at 129K, 511K and 975K tokens (6/6, read at
-61-84K tokens per second end to end). The stress run's two refused requests are dsv41 1.11's rule, which Derpseek
-inherits: message text that contains the literal image token `<｜deepseek_image｜>` gets HTTP 400, as in DeepSeek's
-reference encoder.
+Release checks on `exact` 1.12 (the 1214 release; dsv41's set, GB300 alone): the same prompts alone and among others
+96/96 and 192/192, and 24/24 right after a 975K-token prompt; 16 long prompts at once, 16 correct; 6 simulated coding
+agents for 5 minutes, 428 turns with no error, hang or broken output; a hidden fact found at 129K / 511K / 975K tokens,
+6 of 6; GSM8K above. Questions 6/6, tool calls 2/2 and request options 25/25 ran on the same code in the first boot
+on 1214 (only comments and documents changed after it). `lossy-fast` and `wavefront-fast` differ from `exact` only in
+their lossy options; each was started and answered the question set. 1.12's checks ran on 1214; 1017 runs as in 1.11
+(its tokenizing is identical, tested on CPU). Message text that contains the literal image token `<｜deepseek_image｜>`
+gets HTTP 400 (dsv41 1.11's rule, kept by DeepSeek's 1214 encoder), so the agent stress run counts such requests as
+refused, not as failures: in the 1.12 run one request was refused this way, a tool result holding one of dsv41's source
+files, which spells the token.
 
 ## Running it
 
 ```
 cd engine
-MODEL=/path/to/DeepSeek-V4.1-Flash-1017 DSV41=/path/to/dsv41/engine ./derpseek.sh up [exact|lossy-fast|lossy-fast-prefill|wavefront-fast]
+MODEL=/path/to/DeepSeek-V4.1-Flash-1214 DSV41=/path/to/dsv41/engine ./derpseek.sh up [exact|lossy-fast|lossy-fast-prefill|wavefront-fast]
 ./derpseek.sh status | logs | down
 ```
 
 With no profile named, `up` starts `exact`. The server listens on port 8112 with an OpenAI-compatible API (model names
-`deepseek-v4.1-flash`, `derpseek`):
+`deepseek-v4.1-flash`, `derpseek`, and `deepseek-v4.1-flash-1214` or `-1017` for the release it serves):
 
 ```
 curl -s http://127.0.0.1:8112/v1/chat/completions -H 'Content-Type: application/json' \
   -d '{"model": "derpseek", "messages": [{"role": "user", "content": "Hello!"}]}'
 ```
 
-Needs: a [dsv41](https://github.com/chronarion/dsv41) checkout with its runtime built (`./build.sh` once there; 1.9 was
-tested with dsv41 1.11), Docker with the GB300's NVIDIA CDI device, the `vllm/vllm-openai:v0.32.0-aarch64` image,
-and about 350 GB of free CPU memory (the Engram tables and the CPU copies of the experts are pinned).
+Needs: a [dsv41](https://github.com/chronarion/dsv41) checkout, 1.12 or later, with its runtime built (`./build.sh` once
+there; 1.12 was tested with dsv41 1.12), Docker with the GB300's NVIDIA CDI device, the
+`vllm/vllm-openai:v0.32.0-aarch64` image, and about 350 GB of free CPU memory (the Engram tables and the CPU copies of
+the experts are pinned).
+
+Both releases of the model work. The launcher tells them apart from the checkpoint's files with dsv41's
+`checkpoint.sh` (`CHECKPOINT=1214` or `1017` sets it by hand) and follows the release: with 1214, its model card's
+sampling defaults (temperature 1.0, top_p 1.0) and DeepSeek's 1214 way of turning a chat into tokens (text that spells
+a special token stays plain text); with 1017, everything as in 1.11. The rowmaps are the same for both: on 1214's
+routing, 1.11's maps keep as many picks in GPU memory as maps rebuilt from 1214's own routing (59.2% against 58.3% of
+picks on fixed rows, 92.7% for both with the cache rows, on text the maps were not built from). See dsv41's README for
+the details. 1.12's checks ran on 1214; 1017 runs as in 1.11 (its tokenizing is identical, tested on CPU).
 
 Profiles live in `engine/profiles/`; `DERPSEEK_*` and `DSV41_*` variables set in the environment override them
 (`DERPSEEK_STAGE=0` turns prompt staging off and gives its 2.4 GB back to the KV cache; `DERPSEEK_SF6=0` runs `exact`
@@ -301,14 +342,14 @@ with 1.8's uncoded scale factors and its rowmap). Old profile names still work:
 |---|---|
 | `engine/derpseek.sh` | the launcher |
 | `engine/profiles/` | the profiles above |
-| `engine/rowmaps/` | which experts each layer keeps in GPU memory (`exact-splitA-varied-sf6-s171-mm.json`, `exact`'s default since 1.10: 224 fixed + 96 cache slots in layers 0-19, 171 + 96 in layers 20-39; `exact-splitA-varied-sf6-mm.json`, 1.9's: 168 + 96 in layers 20-39; `exact-splitA-varied-mm.json`, 1.8's, and `exact-splitA-mm.json`, the lossy profiles': 224 + 96 and 160 + 96) |
+| `engine/rowmaps/` | which experts each layer keeps in GPU memory (`exact-splitA-varied-sf6-s183-mm.json`, `exact`'s default since 1.11 and for both releases of the model: 224 fixed + 96 cache slots in layers 0-19, 183 + 96 in layers 20-39; `exact-splitA-varied-sf6-s171-mm.json`, 1.10's: 171 + 96; `exact-splitA-varied-sf6-mm.json`, 1.9's: 168 + 96 in layers 20-39; `exact-splitA-varied-mm.json`, 1.8's, and `exact-splitA-mm.json`, the lossy profiles': 224 + 96 and 160 + 96) |
 | `engine/derpseek_engine/exact.py` | the CPU-memory expert rows and their control block |
 | `engine/derpseek_engine/sf6.py` | the 6-bit scale codes: encoding at load, the kernel's 6-bit tensor maps |
 | `engine/derpseek_engine/residency.py` | the between-steps copier (least recently used slot out) |
 | `engine/derpseek_engine/prefill.py` | prompt staging (and per-layer prompt timing for diagnosis) |
 | `engine/derpseek_engine/cutk.py` | `wavefront-fast`'s cut: one small kernel between the router and the MoE kernel |
 | `engine/derpseek_engine/hbm.py` | the embedding table in CPU memory (1.10) |
-| `engine/derpseek_engine/draftshape.py`, `engine/overlay/w6mk/`, `engine/draft_shape/` | the draft reshape (on in `exact`): the fused draft-sampling kernel with the reshape, its coefficients, the width rule fed the drafter's own confidences |
+| `engine/derpseek_engine/draftshape.py`, `engine/overlay/w6mk/`, `engine/draft_shape/` | the draft reshape (on in `exact` with the 1017 release, whose drafter it was fitted on): the fused draft-sampling kernel with the reshape, its coefficients, the width rule fed the drafter's own confidences |
 | `engine/derpseek_engine/timing.py` | GPU time of each step graph and the GPU's idle time between them, logged every 30 s |
 | `engine/derpseek_engine/acc2.py`, `acc3.py` | measurement only: the drafts' exact acceptance per position, and the drafter's and the model's top candidates (profiles `acc2-exact`, `acc3-exact`) |
 | `engine/overlay/megamoe_fork/` | the MoE kernel with CPU-memory rows and the separate group of cores for them |
@@ -367,10 +408,11 @@ matrix kernel; Zhang et al., [DFloat11](https://arxiv.org/abs/2504.11651) (2025)
 <details>
 <summary>The 6-bit scale factors, exactly</summary>
 
-Weight scales are stored as `scale - 96` in 6 bits (this checkpoint's routed-expert scales are 117..127), loaded with
-the tensor-map type `CU_TENSOR_MAP_DATA_TYPE_16U6_ALIGN16B` and widened to bytes by the scale copy's unpack form
-`tcgen05.cp ... .b8x16.b6x16_p32`, which NVIDIA documents for 6-bit floating-point operands. The 96 is added to the
-token scales, which leaves every block's scale product, and every output bit, unchanged (measured on the GB300,
-sm_103: `tests/` with `SF6=1`). The 4-bit unpack form cannot be used: it places each value shifted left by two bits
-(PTX ISA, Figure 198). Loading checks that every scale fits, and refuses a checkpoint whose scales do not.
+Weight scales are stored as `scale - 96` in 6 bits (the routed experts' scales are 117..127 in the 1017 release and
+116..127 in 1214), loaded with the tensor-map type `CU_TENSOR_MAP_DATA_TYPE_16U6_ALIGN16B` and widened to bytes by the
+scale copy's unpack form `tcgen05.cp ... .b8x16.b6x16_p32`, which NVIDIA documents for 6-bit floating-point operands.
+The 96 is added to the token scales, which leaves every block's scale product, and every output bit, unchanged
+(measured on the GB300, sm_103: `tests/` with `SF6=1`). The 4-bit unpack form cannot be used: it places each value
+shifted left by two bits (PTX ISA, Figure 198). Loading checks that every scale fits, and refuses a checkpoint whose
+scales do not.
 </details>

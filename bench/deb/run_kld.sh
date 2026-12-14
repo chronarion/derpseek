@@ -2,7 +2,7 @@
 # Expert-pinning bench, KLD part: dsv41's decode-path harness (engine/harness/decode_kld.py: teacher-forced verify
 # rows through the served decode path) on a suite, with a Derpseek profile and any DERPSEEK_* / DSV41_* overrides set
 # in the environment (an "approach"). Takes the GPU: stop the Derpseek server first.
-#   MODEL=/path/to/DeepSeek-V4.1-Flash-1017 DSV41=/path/to/dsv41/engine GPU=nvidia.com/gpu=<GB300 UUID> \
+#   MODEL=/path/to/DeepSeek-V4.1-Flash-1214 DSV41=/path/to/dsv41/engine GPU=nvidia.com/gpu=<GB300 UUID> \
 #   CORPUS=suite.json OUT=out/exact-b16 [PROFILE=exact] [TICK=1] bench/deb/run_kld.sh --batch 16 --rows 240 \
 #       --routes full --ws-decode
 # OUT/full holds one safetensors file per window (logits, target ids, positions); report.py compares two such dirs.

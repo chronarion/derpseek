@@ -5,7 +5,7 @@ what was built and measured. Figures without "measured" are estimates.
 
 ## 1. Goal
 
-Serve DeepSeek-V4.1-Flash-1017 on one DGX Station GB300 with no second GPU, as fast as possible, with at least one
+Serve DeepSeek-V4.1-Flash (1017, and since 1.12 the 1214 release) on one DGX Station GB300 with no second GPU, as fast as possible, with at least one
 profile whose KLD against the official-precision model stays below 0.08 (decode-path KLD, the same harness as dsv41).
 The bar is dsv41, which uses the GB300 plus an RTX PRO 6000 for the coldest experts.
 
@@ -240,6 +240,43 @@ not power-capped (NVML: 2,070 MHz in every busy sample at C1 / C16, no throttle 
 dependency chain, and HBM idles ~40% of it in many short windows that prefetching cannot use (per-SM ingress, measured
 L2 pre-staging losses).
 
+**1.12: the 1214 release (12-14).** DeepSeek-V4.1-Flash-1214 has 1017's architecture and file format: config.json, the
+reference inference code and the tokenizer files are byte-identical, and the 96,085 tensors have the same names,
+dtypes, shapes and byte sizes (only the vision tower's 32 blocks moved to other files). Every one of the 48 files has
+new bytes (sampled: the input embedding moved 2.1% in relative L2, the vision patch embedding 13%). The engine needed
+no change for the weights. What follows the release (dsv41's `checkpoint.sh`, which tells the two apart from the
+checkpoint's own files): the model card's sampling defaults (top_p 1.0 for 1214; 0.95 kept for 1017) and the 1214
+encoder's tokenizing (template markers by their spans, special-token spellings in message text as plain text).
+- The 6-bit scale codes hold: 1214's routed-expert scales are 116..127 (a full scan; 1017: 117..127), inside 96..159.
+  Rows whose scales span two steps rose from 8.6M to 13.2M of 149M: the experts were retrained.
+- Rowmaps: 1.11's stay. On 1214's 128 held-out varied windows, `exact`'s map keeps 58.25% of picks on static rows and
+  92.74% on static + cache rows; rebuilt the same way from 1214's routing (the 85 held-out varied windows + the 18 KLD
+  windows), 59.23% and 92.74%; on 1017's own windows the 1017 map gave 58.82% and 92.87%. Routing barely moved.
+- The drafter accepts as before: lil quick cells on 1214 (one session, 1017's rowmap) C1 339.4 / C8 1,189.9 / C16
+  1,784.7 tok/s, accepted tokens per step 2.43 / 2.23 / 2.26 (1017, 11-23: 330-340 / 1,171 / 1,756 with 2.40-2.49 /
+  2.19 / 2.23). The draft reshape (1.10) was fitted on 1017's drafter, so it stays on for 1017 only.
+- Decode-path KLD on 1214 against DeepSeek's code (16 windows, 3 drafts per step, one conversation, 8,160 rows):
+  `lossy-fast` 0.036 (eager route with `--ws-decode`), `wavefront-fast` 0.037 (the captured whole step with
+  `--ws-decode`, the residency manager ticking after every replay), dsv41 `fast` 0.037 (captured with `--ws-decode`);
+  lossless level 0.019. The lossy figures published up to 1.11 (0.028 / 0.030, 1017) ran on the harness's full and
+  eager routes without `--ws-decode`. With `DSV41_DROP_DECODE_ONLY=1` the drop runs only while `WS_DECODE` is set:
+  vLLM's FULL graphs are captured at start-up with it clear and a replay runs no Python, so the router's `no_drop`
+  stays baked in, and the eager route never sets it without the flag. On 1017 the cut on `lossy-fast`'s options read
+  the same as the cut on `exact`'s (0.0296 / 0.0295); on 1214 `lossy-fast` reads 0.019 on the full route and 0.036
+  with the drop. Lossy KLD needs the captured route with `--ws-decode` (or the eager route with it, where residency
+  does not matter); with Derpseek's ticking wrapper the captured route also needs each tick under
+  `torch.inference_mode()`, since the harness replays from plain Python (in-place updates to inference tensors fail).
+- Open: `bench/deb` ran `--routes full --ws-decode`. At one conversation its FULL graphs were captured before the
+  flag could be set, so the one-at-a-time lossy rows likely ran without the drop (on 1017 `lossy-fast` 0.0181 against
+  `exact` 0.0179, both against the official model). Whether its 16-at-a-time steps (64 rows) replayed FULL graphs is
+  not checked.
+- Measured on 1214 in the 1.12 release checks (GB300 alone, each profile in its own boot): `exact` lil-bench standard/1
+  345.6 / 1,204.2 / 1,769.0 tok/s with no context, 330.5 / 1,149.1 / 1,720.4 at 64K, 328.8 / 1,152.2 / 1,713.7 at 128K,
+  prompt reading 65,650 / 70,833 tok/s at 32K / 128K; unrelated conversations 8 / 16 at a time 712 / 833 tok/s (one run
+  each); KV cache 2,772,496 tokens, as in 1.11; GSM8K 193 / 193 of 200 (temperature 1 / greedy), needles 6 of 6 to 975K
+  tokens. lil-bench's C1 / C8 / C16 cells with no context: `lossy-fast` 378.7 / 1,356.7 / 1,955.9, `wavefront-fast`
+  367.4 / 1,358.3 / 1,959.0 (1.11's 1017 figures: 365.7 / 1,333.5 / 1,906.9 and 358.3 / 1,323.1 / 1,875.5).
+
 **Prompt reading depends on the text** (1.4, per-layer CUDA events around every prompt-chunk MegaMoE call,
 `DERPSEEK_PREFILL_PROF=1`, `derpseek_engine/prefill.py`; probe: fresh 32K prompts, max_tokens 1). lil-bench's prefill
 text cycles 20 sentences: once the residency manager has promoted what it uses, a chunk reads ~3 distinct host experts
@@ -434,7 +471,7 @@ arm, 2.6% between identical runs, the KLD as a gross-error check).
   whole call). Not shipped; software expansion closed. The rows are worth it (above).
 
 **6-bit scale codes (1.9; design review 23a's fifth pass, `derpseek_engine/sf6.py`, the fork's namespace
-`derpseek_sf6`)**: every routed UE8M0 weight scale of the checkpoint lies in 117..127 (the shared expert's in
+`derpseek_sf6`)**: every routed UE8M0 weight scale of the checkpoint lies in 117..127 (1.12: 116..127 in the 1214 release) (the shared expert's in
 114..121). Each is stored as `scale - 96` in 6 bits, 16 codes in 12 bytes (per expert, 128-row tile and K block: four
 rows of 96 bytes), in HBM rows, cache rows, host rows and staging slots alike, so every copy stays a whole-row copy. A
 TMA of the 6-bit type (`CU_TENSOR_MAP_DATA_TYPE_16U6_ALIGN16B`, box 128 codes x 4 rows: 384 bytes, a 4-byte gap after
@@ -553,7 +590,7 @@ static rows in each of layers 20-39 (+160, rowmap `exact-splitA-varied-sf6-mm.js
     Measured anyway as a timing-only arm (ab11, `DERPSEEK_K3B_ARGMAX=1`, same calibrated estimates): the argmax rule
     is not faster (C1 332.3 / 333.2 against 334.4 / 335.1 for the exact first-stop rule).
   - *Router fused into the wo_b / seam chain (dsv41 P2-A, r9 R6), re-measured 11-23:* dsv41 built it as one W8
-    persistent grid (wo_b + seam + router, `/data/scratch/dsv41/r6`, bitwise downstream); re-run on this box today
+    persistent grid (wo_b + seam + router, bitwise downstream); re-run here on 11-23
     (correct at T = 2-8): 38.46 against 36.50 us per layer at T = 4, 38.22 against 36.81 at T = 6 (whole graph, event
     timed): slower, since a flag hop inside one grid costs what the kernel boundary it replaces costs. Closed.
   - *A CPU-class drafter, live (review round 1 L3):* the `ngram-exact` measurement profile serves `exact` with vLLM's
@@ -562,7 +599,7 @@ static rows in each of layers 20-39 (+160, rowmap `exact-splitA-varied-sf6-mm.js
     prompts, eager against DSpark eager: chat 141 / 141, writing 141 / 132, CJK 148 / 141, reasoning 151 / 209, code
     161 / 230, structured 163 / 210 tok/s. Its drafts are far too weak to stand in for DSpark's on the 9-20% of steps
     where every DSpark draft is accepted. Closed.
-  - *Second "build everything left" round (11-23, the user's call):*
+  - *Second "build everything left" round (11-23):*
     W3's own fused pre-attention chain (its MXFP8 GEMM with in-task quantization -> split partials, the stage reducing
     them under PDL, its own q_b GEMM: the existing realization of the GEMM1 + stage fold; a literal fold into
     FlashInfer's epilogue cannot normalize a split-K row without the same cross-CTA reduction) against the production
@@ -606,7 +643,7 @@ static rows in each of layers 20-39 (+160, rowmap `exact-splitA-varied-sf6-mm.js
 
 **Future work for `exact`**, ranked (1.10):
 1. More HBM for static rows: the whole-step graph pool reserve (2.0 GiB, its use not yet measured under load), the
-   vision tower (the user's call).
+   vision tower.
 2. The 6-bit codes' last ~0.7 us per call at T <= 16: the all-token head still copies the token scales with +96. The
    shared expert's scales (114..121) can carry -96 as well; the input quantization (vLLM's prepare kernel, a mounted
    overlay) would then write every token scale with +96 and the copy goes away (C1 ~+0.4%).

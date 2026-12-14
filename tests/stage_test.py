@@ -29,7 +29,7 @@ w2 = torch.randint(-128, 128, (E, H, I // 2), dtype=torch.int8, device=dev, gene
 s2 = torch.randint(118, 124, (E, H, I // 32), dtype=torch.int32, device=dev, generator=g).to(torch.uint8)
 # SF6=1 (design review 23a v5): the scale banks of the split call are 6-bit coded (HBM rows, host rows; fork
 # derpseek_sf6); the all-HBM reference stays uncoded, so EQUAL means the coded rows give the same bits. Scale bytes
-# over the checkpoint's whole range 117..127
+# over both releases' whole range 116..127 (1017: 117..127, 1214: 116..127)
 SF6 = os.environ.get("SF6", "0") == "1"
 if SF6:
     import sf6_util
