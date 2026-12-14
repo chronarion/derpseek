@@ -1,4 +1,4 @@
-"""Carbon c4 idea 5, scored offline on the acc3t dump: mid-network row pruning at batch 1.
+"""Review c4, idea 5, scored offline on the acc3t dump: mid-network row pruning at batch 1.
 The acceptance tests' uniforms u_k are drawn before the step. After layer 20, a probe estimates p(d_k) from the state of
 row k-1 (the row that predicts d_k); the first draft k* it predicts rejected (u_k >= p_hat(d_k) / q(d_k)) keeps rows
 0..k* and drops rows k*+1..W from layers 20-39 (their MoE work skipped, as masked verify rows). Exact: whether draft j+1

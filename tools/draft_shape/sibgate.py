@@ -1,4 +1,4 @@
-"""Carbon c5 idea 5: an entropy-gated 2-way branch at position 1 (recursive rejection, the sibling drawn from q without
+"""Review c5, idea 5: an entropy-gated 2-way branch at position 1 (recursive rejection, the sibling drawn from q without
 replacement), only on steps whose position-1 entropy >= theta, at widths W <= 3 (the extra row costs T(W+1) - T(W)).
 theta chosen on the training steps; scored held out at the best fixed width per kind."""
 import os as _os

@@ -26,7 +26,7 @@ STATE = {"f": None, "fb": None, "fh": None, "n": 0, "H": None, "runner": None, "
 TARGET = __import__("os").environ.get("DERPSEEK_ACC3_TARGET", "0") == "1"
 PROBE_LAYER = int(__import__("os").environ.get("DERPSEEK_ACC3_LAYER", "20"))
 # DERPSEEK_ACC3_ROUTES=1: every layer's state after it (hyper-connection mean, fp16 [40, 8, H] in PATH.st) and every
-# layer's routed expert ids (int16 [40, 8, 6] in PATH.tk), for the next-layer routing predictor (Carbon's pre-router)
+# layer's routed expert ids (int16 [40, 8, 6] in PATH.tk), for the next-layer routing predictor (the pre-router idea)
 ROUTES = __import__("os").environ.get("DERPSEEK_ACC3_ROUTES", "0") == "1"
 ROWS = 8
 _LOG = lambda m: sys.stderr.write(f"DERPSEEK_ACC3 {m}\n")

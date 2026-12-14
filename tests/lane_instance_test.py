@@ -1,4 +1,4 @@
-"""Derpseek deferred-fast, standalone (Fable round 21, plan step 2): the late lane is a second instance of the same
+"""Derpseek deferred-fast, standalone (design review 21, plan step 2): the late lane is a second instance of the same
 MegaMoE fork at kNumSMs 8 (the 4 SM pairs a 144-SM decode call leaves), with no shared expert and its own symmetric
 buffer and control block (own lane counters and clone table), over the same weight tensors and host rows.
 At each T in TS (NDIST distinct HBM experts per call, k = 0..4 host experts with one pick each):

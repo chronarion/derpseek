@@ -17,7 +17,7 @@ ap.add_argument("--exact-split", default="",
 ap.add_argument("--flex", default="",
                 help="exact mode, 'A-B:LO,HI': keep the band's total static rows (from --exact-split) but give them to the "
                      "band's layers by one ranking across layers (the static-rank key: a pick share per layer), each layer "
-                     "between LO and HI static rows (Fable 11-23: per-layer static counts by marginal miss reduction)")
+                     "between LO and HI static rows (design review 11-23: per-layer static counts by marginal miss reduction)")
 ap.add_argument("--static-rank", default="count", choices=("count", "maxmin"),
                 help="exact mode: rank the static experts by total picks (count) or by their lowest pick share over the "
                      "calibration families (maxmin: experts hot in every family; a family = the file name before '-')")

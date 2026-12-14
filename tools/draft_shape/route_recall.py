@@ -1,4 +1,4 @@
-"""Carbon's pre-router prefetch, first measurement: how well does the state leaving layer l predict layer l+1's routed
+"""The pre-router prefetch idea, first measurement: how well does the state leaving layer l predict layer l+1's routed
 experts, in particular the non-static ones (the ones a prefetch would copy in from CPU memory)? Predictor: layer l+1's
 gate on RMSNorm(state after layer l) x layer l+1's ffn_norm weight, sqrt(softplus) + bias, top-k (k = 6 and 12).
    python3 -I route_recall.py DIR MODEL_DIR ROWMAP"""

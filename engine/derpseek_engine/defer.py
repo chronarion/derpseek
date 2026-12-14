@@ -1,4 +1,4 @@
-"""Derpseek deferred-fast (DERPSEEK_MISS=defer, Fable round 21's v0): a pick whose expert is in CPU memory never makes
+"""Derpseek deferred-fast (DERPSEEK_MISS=defer, design review 21's v0): a pick whose expert is in CPU memory never makes
 a decode step wait and is never skipped; it joins one sublayer late.
 
 In the band layers (DERPSEEK_MISS_LAYERS, 20-38) of decode calls at 1-8 and 17-64 rows:
@@ -26,7 +26,7 @@ ON = exact.MISS_DEFER or exact.MISS_WAVE
 LATE_SMS = int(os.environ.get("DERPSEEK_LATE_SMS", "8"))
 DEFER_MAX_T = int(os.environ.get("DERPSEEK_DEFER_MAX_T", "64"))
 # not at 9-16 rows: there the attention kernel is a cooperative launch needing min(18 T, 152) SMs at once, so a lane
-# holding 8 SMs through the attention window would hold it back (Fable round 21, section 8)
+# holding 8 SMs through the attention window would hold it back (design review 21, section 8)
 SKIP_T = range(9, 17)
 H, I, TOPK, MAX_ROWS = 5120, 2304, 6, 64
 

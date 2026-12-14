@@ -3,7 +3,7 @@
   split0  : D host rows first + the same NH HBM rows, picks only to HBM rows (host tier present, no misses)
   split k : the same with k distinct host-row experts picked (one pick each)
 Random FP4 weights; routing uniform over the HBM rows (distinct experts ~21 at T=4, ~83 at T=32 with NH=96).
-Served shapes (Fable round 21, 0b): NDIST=15,60,100 (per T in TS: exactly that many distinct HBM experts per call),
+Served shapes (design review 21, 0b): NDIST=15,60,100 (per T in TS: exactly that many distinct HBM experts per call),
 SHARED=1 (the fused shared expert, as served), NSMS=144 (kNumSMs of served decode calls), LANE=4 (host-lane clusters)."""
 import os, shutil, sys, torch
 import torch.distributed as dist
@@ -28,7 +28,7 @@ E = D + NH
 dev = "cuda"
 g = torch.Generator(device=dev).manual_seed(0)
 be = DeepGemmSm100MegaMoEBackend()
-# SF6=1 (Fable round 23a v5): the split calls' scale banks are 6-bit coded (HBM rows and host rows; fork derpseek_sf6);
+# SF6=1 (design review 23a v5): the split calls' scale banks are 6-bit coded (HBM rows and host rows; fork derpseek_sf6);
 # "stock" stays the uncoded all-HBM call. SF6_SCALES=1 alone: uncoded rows on the same scale bytes (the A and B arms).
 # SF6_PROF=1 (profile fork): the MMA warp's counters after every split timing, also for uncoded rows.
 # SHARED_SF=1: the shared expert's token scales are prepared as in serving (shared_x_sf), in every arm; then SF6=1 also
@@ -122,7 +122,7 @@ def call(x, ids, w, mode, T):
     finally:
         dg.set_num_sms(prev)
     return y
-# COPY_MB > 0 (Fable round 22c, the one-pipe check): every timed loop runs beside a stream of COPY_MB host -> HBM
+# COPY_MB > 0 (design review 22c, the one-pipe check): every timed loop runs beside a stream of COPY_MB host -> HBM
 # copy-engine copies (the residency manager's promotions); each timing then also reports the copy rate inside the window
 COPY_MB = int(os.environ.get("COPY_MB", "0"))
 if COPY_MB:
@@ -131,7 +131,7 @@ if COPY_MB:
     cstream = torch.cuda.Stream()
 COPY_RATE = []
 # GRAPH=1: time CUDA-graph replays of 10 back-to-back calls (served decode steps replay one captured graph, so the eager
-# loop's per-call host time is not part of a served call; Fable rounds 22b / 22d suspect it set the T = 4 floor)
+# loop's per-call host time is not part of a served call; design reviews 22b / 22d suspect it set the T = 4 floor)
 GRAPH = os.environ.get("GRAPH", "0") == "1"
 GRAPH_CALLS = 10
 def _graphed(fn):

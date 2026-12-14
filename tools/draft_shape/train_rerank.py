@@ -57,7 +57,7 @@ def nH(ix):
 
 
 class Lora(torch.nn.Module):
-    """Carbon's DrafterRerank: a SwiGLU adapter on [drafter state; the target's last state] -> h~, scored against the
+    """The DrafterRerank idea: a SwiGLU adapter on [drafter state; the target's last state] -> h~, scored against the
     candidates' full head rows (beta_j <h~, E_v>), plus a per-position temperature on the drafter's logits"""
     def __init__(self, width=1024):
         super().__init__()

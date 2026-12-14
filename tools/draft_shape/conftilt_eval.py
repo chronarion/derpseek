@@ -1,4 +1,4 @@
-"""Carbon lever 2B, scored offline on acc3 dumps: tilt each draft position's proposal toward candidates after which the
+"""Review lever 2B, scored offline on acc3 dumps: tilt each draft position's proposal toward candidates after which the
 checkpoint's confidence head expects the next position to be accepted.
   conf_{j+1}(v) = sigmoid(w_h . H_{j+1} + w_e . M[v])   (mtp.2.confidence_head: [head hidden; Markov embed of the
                                                          previous token] -> logit; M = the Markov head's embedding)

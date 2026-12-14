@@ -1,4 +1,4 @@
-"""Cache-policy bound (Fable 11-23): replay served decode steps' expert picks (DERPSEEK_PICK_DUMP, [layers, 384] uint16 per
+"""Cache-policy bound (design review 11-23): replay served decode steps' expert picks (DERPSEEK_PICK_DUMP, [layers, 384] uint16 per
 step) through each layer's non-static experts and C cache rows; per step a picked expert not static and not cached is
 one read from CPU memory. Policies: LRU (insert every missed expert after the step, evict least recently used) and
 Belady (offline optimum: evict the cached expert needed furthest in the future; insertion as LRU). Cache sizes swept,

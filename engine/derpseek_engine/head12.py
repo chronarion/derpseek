@@ -1,4 +1,4 @@
-"""Lossless 12-bit verify head (Carbon round 3 idea 5): the target's BF16 lm_head stored as one byte (sign + 7 mantissa
+"""Lossless 12-bit verify head (review round 3, idea 5): the target's BF16 lm_head stored as one byte (sign + 7 mantissa
 bits) and a 4-bit exponent code per weight, 1.5 bytes instead of 2, read by a CUDA GEMV (overlay/head12/head12.cu)
 that decodes straight into tensor-core fragments.
 

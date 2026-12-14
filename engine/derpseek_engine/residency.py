@@ -44,12 +44,12 @@ TUNE = {
     # lane probe (lane.py, DERPSEEK_LANE_PROBE=1): 0 / 1, and MiB each fork reads from CPU memory
     "probe": 0,
     "probe_mb": 18.0,
-    # A/B (Fable round 22e addendum): 1 = the short-memory rate rule instead of least recently used: an expert's value is
+    # A/B (design review 22e addendum): 1 = the short-memory rate rule instead of least recently used: an expert's value is
     # its presence over about the last `rate_window` steps (hits and misses); victim = the lowest-rate slot not filling
     # (no min_age protection); candidates by rate; insert only above the victim's rate. Same bytes, lossless.
     "victim": int(os.environ.get("DERPSEEK_VICTIM", "0")),
     "rate_window": float(os.environ.get("DERPSEEK_RATE_WINDOW", "8")),
-    # A/B (Fable round 22a, "ring-light"): 1 = prompt chunks neither promote nor refresh in the staged layers (their
+    # A/B (design review 22a, "ring-light"): 1 = prompt chunks neither promote nor refresh in the staged layers (their
     # host-mapped sets stay put, so the stager's copy plans are reused) and staged calls skip the count credit
     # (prefill.py). Only where experts are read from changes: lossless either way.
     "light": int(os.environ.get("DERPSEEK_STAGE_LIGHT", "0")),

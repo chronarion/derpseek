@@ -43,7 +43,7 @@ JOIN = os.environ.get("DERPSEEK_LANE_JOIN", "attn")
 # where the fork is: "layer" (the start of each layer in LAYERS: after the previous layer's MegaMoE call) or "router"
 # (in the MoE call of each layer in MOE_LAYERS, after its router and its off-path FFN mix, right before MegaMoE: the
 # probe then runs beside MegaMoE on the 4 SM pairs the 144-SM call leaves, then beside the next layer's seam and
-# attention, and is joined when that attention returns (Fable round 21's deferred-fast fork point)
+# attention, and is joined when that attention returns (design review 21's deferred-fast fork point)
 FORK = os.environ.get("DERPSEEK_LANE_FORK", "layer")
 MOE_LAYERS = _span(os.environ.get("DERPSEEK_LANE_MOE_LAYERS", "20-38"))
 TIMER = os.environ.get("DERPSEEK_STEP_TIMER", "1" if ON else "0") == "1"

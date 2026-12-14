@@ -1,4 +1,4 @@
-"""K3b with a per-position calibrated acceptance estimate (C1 push, Carbon round 2 idea 1, live test).
+"""K3b with a per-position calibrated acceptance estimate (C1 push, review round 2, idea 1, live test).
 
 DERPSEEK_K3B_SHRINK_VEC="s1,...,s7": K3b's batch-1 rule (widen while expected tokens per ms of step time improve, with the
 per-width step periods) estimates position j's acceptance as s_j * c_j instead of SHRINK * c_j (c_j = the drafter's max

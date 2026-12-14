@@ -21,7 +21,7 @@ _SHAPE = os.environ.get("DERPSEEK_DRAFT_SHAPE", "")
 # with the reshape on, K3b (dsv41 conf_width) takes its confidences from the kernel's pre-reshape statistics: CONF[0]
 # says whether the last run() filled them (conf_width._conf_part is then skipped, see derpseek_engine/draftshape.py)
 CONF = [False]
-# DERPSEEK_GREEDY_TAU=<p> (Fable / Carbon): when the drafter's own top probability is >= p, its proposal is one-hot on the
+# DERPSEEK_GREEDY_TAU=<p> (design reviews): when the drafter's own top probability is >= p, its proposal is one-hot on the
 # top token (exact: the verifier uses the same cache row). 0 / unset = off.
 _GTAU = float(os.environ.get("DERPSEEK_GREEDY_TAU", "0") or 0)
 _GREEDY_H = -math.log(_GTAU) if 0.0 < _GTAU < 1.0 else 0.0

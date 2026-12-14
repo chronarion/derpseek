@@ -1,4 +1,4 @@
-// Derpseek: lossless 12-bit verify head GEMV (Carbon round 3 idea 5).
+// Derpseek: lossless 12-bit verify head GEMV (review round 3, idea 5).
 // The BF16 lm_head [V, K] is stored as one byte L = sign | 7 mantissa bits and a 4-bit code c per weight, with the
 // exponent e = base + c (base a multiple of 16, so the BF16 high byte is sign | base>>1 | c>>1, the low byte c0 | mant).
 // Packed offline in the mma.m16n8k16 A-fragment order: per 16-row tile and 64-column group, lane l holds 32 L bytes

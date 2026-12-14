@@ -37,7 +37,7 @@ HOST_LANE = int(os.environ.get("DERPSEEK_HOST_LANE", "4"))
 # The host rows stay plain pinned memory; the residency manager's copies into compressed rows are followed by an SM
 # rewrite of those rows, since a copy-engine write alone may leave them uncompressed (correct either way).
 A12 = os.environ.get("DERPSEEK_A12", "0") == "1"
-# 6-bit scale codes (Fable round 23a v5, sf6.py): every routed scale bank (static and cache rows in HBM, the host rows,
+# 6-bit scale codes (design review 23a v5, sf6.py): every routed scale bank (static and cache rows in HBM, the host rows,
 # and through the host rows' layout the staging slots) holds scale - E0 in 6 bits, 3/4 of today's bytes. Needs the
 # MegaMoE fork with namespace derpseek_sf6 (same E0 and layout as sf6.py): the kernel unpacks the codes in its scale
 # copy and adds E0 to the token scales; bit-exact (tests with SF6=1). Not together with DERPSEEK_A12.
@@ -300,7 +300,7 @@ def skip_host_picks(st: "ExactState", idx: torch.Tensor) -> None:
     flat.masked_fill_(host, -1)
 
 
-# DERPSEEK_MISS=cut (Fable round 20, v0 as tensor ops for pricing in the KLD harness; the served version belongs in the
+# DERPSEEK_MISS=cut (design review 20, v0 as tensor ops for pricing in the KLD harness; the served version belongs in the
 # router kernels): per decode-sized call in MISS_LAYERS, the distinct host-row experts beyond a window of CUT_NOW(T) are
 # cut for this step (counted in the control block, so they are promoted), weakest first by the summed rank price of their
 # picks, never an expert holding a pick of rank < CUT_FLOOR, and at most CUT_STEP of the band's picks per step (what is

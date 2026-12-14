@@ -1,4 +1,4 @@
-"""Per-layer static counts for an existing exact rowmap (Fable 11-23: static rows by marginal miss reduction).
+"""Per-layer static counts for an existing exact rowmap (design review 11-23: static rows by marginal miss reduction).
 
 Keeps the band's total static rows (default layers 20-39) and each layer's existing static set as its core, but moves
 static slots between the band's layers: one ranking across layers by a per-layer pick share over calibration routing

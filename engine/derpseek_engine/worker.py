@@ -30,7 +30,7 @@ class DerpseekWorker(DSV41Worker):
 
             runner.load_model = load_model
         if os.environ.get("DERPSEEK_PREFILL_CHUNKS", ""):
-            # Fable review (11-23): the bf16 KV-gather workspace of prompt attention is sized for PREFILL_CHUNK_SIZE (4)
+            # design review (11-23): the bf16 KV-gather workspace of prompt attention is sized for PREFILL_CHUNK_SIZE (4)
             # max-length requests at once (~4.1 GiB at a 1M context); its chunk plan is area-based, so 1 bounds it to one
             # max-length request (~1 GiB) and only regroups requests per kernel call
             from vllm.models.deepseek_v41.attention import DeepseekV4Attention

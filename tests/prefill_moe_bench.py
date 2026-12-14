@@ -1,4 +1,4 @@
-"""Prompt-chunk MegaMoE, standalone (Carbon round 5 check): the stock fp8xfp4 MegaMoE call with all 384 experts in
+"""Prompt-chunk MegaMoE, standalone (review round 5 check): the stock fp8xfp4 MegaMoE call with all 384 experts in
 HBM + the fused shared expert, skewed top-6 routing (Zipf-like expert popularity, every expert picked at 8K tokens),
 timed at T = 3842 and 8162 tokens (CUDA events, L2 flushed), so ncu can read DRAM bytes and the L2 hit rate of one call.
    FORK=... python3 prefill_moe_bench.py [T ...]      env ZIPF (popularity exponent, default 0.8), ITERS"""

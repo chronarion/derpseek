@@ -1,4 +1,4 @@
-"""Derpseek 6-bit scale codes: the engine side of the MegaMoE fork's namespace derpseek_sf6 (Fable round 23a, v5).
+"""Derpseek 6-bit scale codes: the engine side of the MegaMoE fork's namespace derpseek_sf6 (design review 23a, v5).
 
 A routed weight scale (UE8M0, one byte per 32 weights of a row) is stored as scale - E0 in 6 bits. The fork loads the
 codes with a TMA and the scale copy's 6-bit form unpacks them into tensor memory, so nothing runs per K block; the

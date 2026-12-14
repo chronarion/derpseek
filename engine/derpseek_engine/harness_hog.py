@@ -1,4 +1,4 @@
-"""Fable round 20's D0 for deferred-fast: run one of dsv41's harnesses (engine/harness/*.py) while DERPSEEK_HOG_SMS SMs
+"""Design review 20's D0 for deferred-fast: run one of dsv41's harnesses (engine/harness/*.py) while DERPSEEK_HOG_SMS SMs
 (default 8) are held for the whole run by a kernel spinning on a side stream, as a late lane (a second, 8-SM MegaMoE
 call) would hold them, to see what the step's dense chain loses when those SMs are gone. DERPSEEK_HOG_SMS=0: no hog
 (the control). Each hog CTA asks for the whole SM (1,024 threads, most of the shared memory) so nothing else shares it.

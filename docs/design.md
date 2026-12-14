@@ -175,7 +175,7 @@ Measured after 1.0 (lil-bench standard/1 and per-shape GPU step periods):
   batch 1 x 3 / x 4 drafts 6.25 / 6.40 ms (6.29 / 6.44-6.49 without), C1 cell 377. dsv41 had closed R1 because its gain
   moved into the RTX ack wait; with no peer it stays.
 
-Must decode layers synchronize? (Fable round 19, CPU port of the official forward, user's question 11-14): not
+Must decode layers synchronize? (design review 19, CPU port of the official forward): not
 strictly, but every late join is approximate (each nonlinear read of the residual streams must see every additive
 term), and exact slack is scheduling, mostly used already. Prices per 1% of picks in layers 20-38: joining at the next
 FFN-side seam 0.0007-0.0009 (it needs its own post-mix coefficients), carrying into the next MoE call 0.008, skipping
@@ -187,7 +187,7 @@ rank-gating the skip exit (~3x cheaper), and a pre-attention route predictor (90
 - Layer split (same 11,520 HBM rows, every layer 480 kernel rows and 96 cache rows; only the static / host boundary
   moves): split A (layers 0-19: 224 static, 20-39: 160) lil prefill 62.7K / 69.9K tok/s (192 everywhere: 56.2K / 63.0K),
   release-check prompts +12-24%, decode unchanged within noise -> the default. Split B (256 / 128) prefill 69.2K /
-  74.7K (dsv41 75K), decode -3-4% -> profile `lossy-fast-prefill`. Fable round 19's item 1 (host experts of layers 0-19
+  74.7K (dsv41 75K), decode -3-4% -> profile `lossy-fast-prefill`. Design review 19's item 1 (host experts of layers 0-19
   resident or streamed ahead for long prompts) would close the rest without the decode cost.
 
 - Split C (layers 0-19: 224 static + 128 cache, 20-39: 96 + 128; the same 11,520 HBM rows, a larger adaptive cache):
@@ -214,7 +214,7 @@ the lazily captured whole-step graphs and a long prompt after C16 / mixed traffi
 0.98 over the same run: 829 MiB).
 
 **1.11: HBM freed, spent on experts (11-23).** Two vLLM / dsv41 allocations were sized far above use (found in a
-code review by a Fable consult, measured here). vLLM's DeepSeek-V4.1 prompt attention keeps a bf16 KV-gather workspace
+code review, measured here). vLLM's DeepSeek-V4.1 prompt attention keeps a bf16 KV-gather workspace
 for PREFILL_CHUNK_SIZE = 4 maximum-length requests at once (~4.1 GiB at a 1M context; its chunk plan is area-based, so
 1 bounds it to one maximum-length request and only changes how requests are grouped per kernel call:
 `DERPSEEK_PREFILL_CHUNKS=1`); dsv41's whole-step graph pool reserved 2 GiB where its largest graph is ~0.3 GiB over 216
@@ -226,7 +226,7 @@ base run), the teacher-forced batch-16 harness 913.4 / 902.2 -> 890.7 / 880.3 wi
 same. Why rows: replaying 2,890 decode steps of 16 unrelated streams (`DERPSEEK_PICK_DUMP`, `tools/analysis/
 cache_bound.py`) through each layer's cache, the offline optimum (farthest next use, 24 promotions per step, copies
 counted) needs ~370 CPU-memory transfers per step against an estimated 275-410 for the live manager: within ~10%, so
-cache policy and prefetch are closed and resident rows are the lever (a second Fable consult reached the same verdict:
+cache policy and prefetch are closed and resident rows are the lever (a second review reached the same verdict:
 non-resident experts are read about uniformly, a prefetched expert is worth about one static row).
 Also measured and closed this round: a stricter batch verify width for unrelated streams (DSV41_CONF_WIDTH_B 0.25 /
 0.40 / 0.55: mixed 16 764 / 773 / 768, mixed 8 677 / 682 over three runs, lil the same); per-layer static counts
@@ -280,12 +280,12 @@ on most chunks (their slots, copied during the previous chunk, had more residenc
 **`exact` at 8-16 requests** (1.5; quick lil cells, 30 s, no context, the same boot conditions; three `exact` 1.4
 controls: C1 332, C8 1,075-1,080, C16 1,516-1,548): `exact` ran the MoE glue on the stock path above 24 rows (the W4
 router, its masked verify rows and R1 only to 24 rows) and stock steps above batch 8, both of which `lossy-fast` lifts
-and which dsv41 lists as speed-only (Fable round 20, item 0). The W4 router to 64 rows (bit-exact with the stock
+and which dsv41 lists as speed-only (design review 20, item 0). The W4 router to 64 rows (bit-exact with the stock
 gate): C1 334, C8 1,140, C16 1,552; plus whole-step graphs to batch 16: C1 341, C8 1,147 (+6.4%), C16 1,666 (+8.5%).
 Drafts per request at batch 5-32 (dsv41's 3 was never swept; 4 and 5 read many more experts per step): 2 drafts C8
 1,109 / C16 1,561 (acceptance 2.09 against 2.27-2.38), 4 drafts 1,029 / 1,149, 5 drafts 964 / 1,030. The batch-1
 32-row copy verify keeps the stock path (DERPSEEK_WIDE_B1_STOCK: wide calls take the W4 router only as masked verify
-steps). Misses are 0.08 ms of an `exact` 8x3 step (Fable round 20), so the rest of the gap to `lossy-fast` is its drop.
+steps). Misses are 0.08 ms of an `exact` 8x3 step (design review 20), so the rest of the gap to `lossy-fast` is its drop.
 1.5 `exact` full lil matrix: C1 336.7 / 331.9 / 326.5, C8 1,140.7 / 1,071.3 / 1,086.7, C16 1,661.1 / 1,633.5 / 1,616.1
 (0 / 64K / 128K context; 1.4: +2/+2/0%, +6/+3/+4%, +9/+8/+10%), prefill 66.4K / 70.6K; release checks pass (GSM8K
 196/194 of 200, needles to 975K).
@@ -302,7 +302,7 @@ gain. The residency manager under the same traffic (live tune file): promotions 
 miss), fewer (promote_tick 8) 736, more (48 per tick, 8 per layer) 719, min_misses 3 706, default 668-767: the
 defaults stay. For `exact`, unrelated traffic is bound by the link; only fewer bytes over it (the lossy profiles) moves it.
 
-**The cut** (`DERPSEEK_MISS=cut`, Fable round 20's v0 of `wavefront-fast`): per decode call in layers 20-38, the
+**The cut** (`DERPSEEK_MISS=cut`, design review 20's v0 of `wavefront-fast`): per decode call in layers 20-38, the
 distinct host-row experts beyond a window (1 / 2 / 3 / 5 experts at up to 8 / 16 / 32 / 64 rows) are skipped for the
 step, weakest first by the summed rank price of their picks, never an expert holding one of a token's two strongest
 picks, and at most 4% of the band's picks per step (beyond that the call waits, as in exact). Cut picks are counted,
@@ -312,14 +312,14 @@ weak picks that `lossy-fast` drops, so it has more host picks to cut); `skip-fas
 measured 0.041. So the cut belongs on `lossy-fast`. Served form: one 512-thread kernel between the router and MegaMoE
 (`derpseek_engine/cutk.py`, agrees with the tensor-op rule on 300 random calls, capture-safe); MegaMoE, launched after
 it, reads the cut indices. A bit-plane base does not fit: 2-plane bases for a band layer's 224 non-static experts need
-2.23 GB against its 1.80 GB cache (Fable round 20).
+2.23 GB against its 1.80 GB cache (design review 20).
 `wavefront-fast` (lossy-fast + the cut), quick cells against lossy-fast in the same session: C1 362.6 / 363.5, C8 1,328.9
 / 1,335.4, C16 1,898.5 / 1,852.9; unrelated streams (`mixed_bench`, 90 s) 8: 836 / 813 (+3%), 16: 1,040 / 951 (+9%).
 With a 10% budget instead of 4%: 845 / 1,087 (+1% / +4.5% more), but the harness, which verifies one request at a
-time, cannot price a budget that binds only under heavy traffic; Fable's model puts 4% near +0.016 at 16 unrelated
+time, cannot price a budget that binds only under heavy traffic; the review's model puts 4% near +0.016 at 16 unrelated
 streams, so 4% stays.
 
-**`deferred-fast`: D0 as run did not test a lane.** Fable round 20's D0 held 8 SMs with a spinning 2-CTA-cluster
+**`deferred-fast`: D0 as run did not test a lane.** Design review 20's D0 held 8 SMs with a spinning 2-CTA-cluster
 kernel during dsv41's whole-step harness: MegaMoE hung in its fair first wave ("target 76 claimed 72"), both with the
 hog held through the prompt prefill and with it held only from the first decode replay. In that harness MegaMoE ran on
 all 76 SM pairs (kNumSMs 152), and its fair first wave waits until every cluster has a task, so a kernel holding SMs
@@ -327,7 +327,7 @@ leaves clusters unscheduled and the call waits for them; the hog never ended, so
 differs: with the FFN-side mix off MegaMoE's path (dsv41 E3, `DSV41_MIX_OFFPATH=1`, the default), boundary-path
 MegaMoE calls run at kNumSMs 144 (72 clusters) and leave 4 SM pairs to the mix, so a lane of up to 8 SMs can run beside
 decode MegaMoE (competing with the mix), and a lane confined to the window from MegaMoE(l)'s end to seam F(l+1) never
-meets MegaMoE at all, as dsv41's `engram_side` side GEMM does. Prompt chunks run MegaMoE at 152. Reopened: Fable round
+meets MegaMoE at all, as dsv41's `engram_side` side GEMM does. Prompt chunks run MegaMoE at 152. Reopened: design review
 21, and a probe in the served engine.
 
 Quality on `exact` 1.4 (lil-bench client): GPQA Diamond 90.4% (179/198, 262K-token cap, 3 truncated; lossy-fast 1.1:
@@ -346,7 +346,7 @@ probe off, C1 graphs / C8 / C16:
 - forked after router(l) and the off-path mix (beside MegaMoE(l) on the 4 SM pairs the 144-SM call leaves), joined
   when attention(l+1) returns: 70 us +0.2-2.2% / +0.6% / 0; 140 us +2.5-14% / +0.8% / 0. Nothing stalls;
 - the empty fork / join (probe off) against a boot without it: +0.5% at C1 (router fork), +0.8% (after MegaMoE).
-Fable round 21: D0 had hung on the drafter's MoE call, which takes all 152 SMs; decode MegaMoE is a 144-SM call.
+Design review 21: D0 had hung on the drafter's MoE call, which takes all 152 SMs; decode MegaMoE is a 144-SM call.
 
 **Fast promotion** (since 1.7; the only path since 1.8, the A/B switch removed): a promoted expert is mapped in from the copy
 stream right behind its copy (a stream memory write of its row-map word) instead of at the next tick on the main
@@ -359,8 +359,8 @@ counters, so the next delta went negative and wrapped ("misses 100%" lines, prom
 snapshot is now a device copy on the main stream between steps. Share of host-row picks on rows already being
 promoted, with the fix: lil C1 17-22%, unrelated streams 6-9% -> 4% with fast promotion.
 
-**`deferred-fast` (closed in 1.8 by the pinning bench below; `derpseek_engine/defer.py` stays for `=wave`)**, Fable
-round 21's design: in the band layers of decode
+**`deferred-fast` (closed in 1.8 by the pinning bench below; `derpseek_engine/defer.py` stays for `=wave`)**, design
+review 21's design: in the band layers of decode
 calls at 1-8 and 17-64 rows (not 9-16: the attention kernel is a cooperative launch there), every host-row pick moves
 to a late lane (`cutk.late`, counted as a miss), a second MegaMoE instance at kNumSMs 8 with no shared expert and its
 own symmetric buffer and control block, forked after the router and the off-path mix; at the next attention-side seam
@@ -369,7 +369,7 @@ Eager forwards (the decoder layer drops its mHC stream outside FULL graphs) join
 (TICK = 1, 8,160 rows): 0.0297 (lossy-fast 0.0284, the cut 0.0296). Speed (fast promotion off in that boot): lil C1
 364.5, C8 1,346.9, C16 1,883.4; unrelated streams 8: 808, 16: 950: the same as `lossy-fast` (813 / 951), below the cut
 (836 / 1,038). The link is the limit: under unrelated streams a band layer needs 20-40 host experts per step, 1-2 ms
-of link, and the late window hides one or two. Its use is as the LATE class in front of the cut (Fable's `=wave`).
+of link, and the late window hides one or two. Its use is as the LATE class in front of the cut (the review's `=wave`).
 
 Quality, 1.6: lil-bench's `estonia` (134,187-token packet, 30 samples at 30 at once, temperature 1) and
 `hotel-lights` 30/30 on `exact`, `lossy-fast` and `wavefront-fast`.
@@ -384,7 +384,7 @@ of a kind: `lossy-fast` +10-26% over `exact`; `wavefront-fast` within a few perc
 CJK. The varied rowmap on `exact`: +2-8% on most kinds (CJK +8%, rare code +7%, structured +7%), -4% degenerate,
 prompt reading +1-3%.
 
-**Fable round 22 (2026-11-15, five consults on `exact`; plan in the scratch notes)**: the binding resource under
+**Design review 22 (2026-11-15, five reviews on `exact`; plan in the scratch notes)**: the binding resource under
 unrelated streams is CPU-memory bandwidth through the host lane (289 GB/s, 79% of a 16-stream step), and 94-99% of
 host reads are re-reads of a working set larger than the 96 cache rows. Agreed: a GiB of HBM as static rows in layers
 20-39 is worth about +2% at 8-16 unrelated streams (nothing on lil); K3's batch lambda 0.25 -> 0.4-0.5 is worth +3-9%
@@ -424,7 +424,7 @@ arm, 2.6% between identical runs, the KLD as a gross-error check).
   24 us; two are free at T = 32, four at T = 64. The eager loop's "two free at T = 4" was its own floor.
 - Tail lane widening (a development fork): bit-identical, but 12-22% slower with 8-16 host experts; a static
   36-cluster lane is slower too (73-77 against 61-65 us per expert): the memory side limits the lane. Closed.
-- 2-bit scale codes (Fable round 23a; the same family as b12x's MXFP4-CSF and local-inference-lab's lossless-CSF
+- 2-bit scale codes (design review 23a; the same family as b12x's MXFP4-CSF and local-inference-lab's lossless-CSF
   checkpoint): a base byte per output row and a 2-bit delta per UE8M0 scale, 0.007% of rows in a per-layer exception
   store; an expert row shrinks 4.26% (8.6 GiB = 512 more rows). Three kernel designs, all bit-identical in every test
   (uncoded and coded rows, T = 1-8,192, 8 / 144 / 152 SMs); speed at T = 64 against today's call: 1.45x (the expansion
@@ -433,7 +433,7 @@ arm, 2.6% between identical runs, the KLD as a gross-error check).
   (a stock prompt-chunk call delivers a K block every ~420 cycles per cluster, so the expansion alone costs about the
   whole call). Not shipped; software expansion closed. The rows are worth it (above).
 
-**6-bit scale codes (1.9; Fable round 23a's fifth pass, `derpseek_engine/sf6.py`, the fork's namespace
+**6-bit scale codes (1.9; design review 23a's fifth pass, `derpseek_engine/sf6.py`, the fork's namespace
 `derpseek_sf6`)**: every routed UE8M0 weight scale of the checkpoint lies in 117..127 (the shared expert's in
 114..121). Each is stored as `scale - 96` in 6 bits, 16 codes in 12 bytes (per expert, 128-row tile and K block: four
 rows of 96 bytes), in HBM rows, cache rows, host rows and staging slots alike, so every copy stays a whole-row copy. A
@@ -468,7 +468,7 @@ static rows in each of layers 20-39 (+160, rowmap `exact-splitA-varied-sf6-mm.js
   A/B (five in the harness's first batch, one in a mixed run); keep the kernel caches warm in both arms.
 
 **The C1 push (1.10, 2026-11-22): where a batch-1 step goes, and what was tried.** Goal: lil C1 400 tok/s on `exact`
-(1.9: ~331-338). Two consults with an outside model (Gemini 4 Carbon) proposed the levers; every one was measured.
+(1.9: ~331-338). Two design reviews proposed the levers; every one was measured.
 
 - **Anatomy** (vLLM's torch profiler on the served engine, 365 steps of a lil C1 cell; nsys's capture stop deadlocks
   the engine): the GPU is busy ~6.96 ms per step and idle only 29 us median / 41 us mean between step graphs
@@ -507,29 +507,29 @@ static rows in each of layers 20-39 (+160, rowmap `exact-splitA-varied-sf6-mm.js
   8 / 16 682 / 780 against 642 / 753 tok/s (+6% / +4%), C1 335 against 333, KV pool 2.76M tokens (2.68M).
   (+6 per layer gave 703 / 803 but cost 14% of the KV pool.)
 
-- **After the release (11-23), the last three consult ideas, measured on a second dump** (`acc3t-exact`: 83K steps
+- **After the release (11-23), the last three review ideas, measured on a second dump** (`acc3t-exact`: 83K steps
   with every verify row's layer-20 state and the target's final hidden state):
   - *Mid-network row pruning* (pre-drawn acceptance tests, a probe at layer 20 drops later draft rows from layers
     20-39; exact by K3b's rule). The raw logit lens at layer 20 carries no signal through the hyper-connection mean; a
     ridge map to the final hidden state reaches a correlation of 0.21-0.41 with the final log p of the drafted token.
     Simulated with real p, q and uniforms (`tools/draft_shape/prune_sim.py`, 0.08-0.12 ms saved per dropped row): an
     oracle probe gains only +1.7-4% (lil 345 -> 352-355), the ridge probe loses 10-24%. Closed.
-  - *Carbon's DrafterRerank* (a SwiGLU adapter 10,240 -> 1,024 -> 5,120 on [the drafter's state; the target's final
+  - *The DrafterRerank idea* (a SwiGLU adapter 10,240 -> 1,024 -> 5,120 on [the drafter's state; the target's final
     normed hidden at the previous step's bonus row], scored against the candidates' full head rows, plus a per-position
     temperature; trained on acceptance with dropout, weight decay and early stopping; `train_rerank.py`; the linear
     version is `train_lora2.py`): training text +16%, held-out training requests at best +0.5%, held-out kinds of text
     0.0..+0.2%. Data scaling (25 / 50 / 100% of the 52K training steps): +0.15 / +0.30 / +0.52% on the held-out
-    requests, ~+0.2% per doubling: ~+1-1.5% expected at Carbon's ~1M steps, not +10-14%. Closed.
-  - *Prefetching CPU-memory experts (Carbon's pre-router DMA)*, measured as the cut kernel dropping every host pick in
+    requests, ~+0.2% per doubling: ~+1-1.5% expected at the review's ~1M steps, not +10-14%. Closed.
+  - *Prefetching CPU-memory experts (the pre-router DMA idea)*, measured as the cut kernel dropping every host pick in
     all 40 layers against the same kernel with a zero budget (timing only, the dropped picks change the text): step
     periods 7.08-7.10 against 7.20 ms at width 3, 7.31 against 7.41 at width 4, 7.60 against 7.74 at width 5: the whole
     C2C stall at C1 is ~1.2-1.8% of the step, the ceiling of any prefetch before its own traffic. Closed.
-  - *Carbon's fused register-Sinkhorn mHC mix*: a redundant second mix behind every real one (`DERPSEEK_TIMING_MIX2=1`,
+  - *A fused register-Sinkhorn mHC mix*: a redundant second mix behind every real one (`DERPSEEK_TIMING_MIX2=1`,
     outputs and routing unchanged) adds +0.05 ms at width 3, +0.12 at width 4, +0.18 at width 1 (~+0.08 ms, ~1.1%,
     weighted by K3b's widths): the mix's whole cost under contention is ~1-1.5%, the ceiling of any fusion, not the
     0.3-0.4 ms projected. (Skipping the mix instead, `DERPSEEK_TIMING_NOMIX=1`, corrupts the hidden states and with them
     the routing, so its step times are not comparable.)
-  - *The third consult's and the remaining second-round ideas* (ab8, one session, C1 cells and per-width periods):
+  - *The third review's and the remaining second-round ideas* (ab8, one session, C1 cells and per-width periods):
     L2 pre-staging of wo_b during attention, and of q_b as well (dsv41's `DSV41_WOB_PREFETCH` / `DSV41_WQB_PREFETCH`,
     rerun on Derpseek): steps/s -1.0% / -1.3% (dsv41 found the same). The draft reshape's extra barrier, measured with
     zero coefficients (bit-identical drafts): ~0.9% of the step (138.2 off, 137.0 zero, 137.0 on, steps/s), so a
@@ -546,7 +546,7 @@ static rows in each of layers 20-39 (+160, rowmap `exact-splitA-varied-sf6-mm.js
     key table on a side stream joined after q_b; bit-identical to the fused launch at T = 1-8 on q, scales, kv and the
     cache): steps/s 137.1 / 136.9 against 137.4 / 136.7, width-3 steps -0.4%, width-4 +0.3%: the fork and join cost what
     the shorter q launch saves. Both stay off.
-    Carbon's width rule as stated (a global argmax over W of expected tokens per step time) is not exact: admitting
+    The review's width rule as stated (a global argmax over W of expected tokens per step time) is not exact: admitting
     draft j would then depend on c_(j+1), which depends on the sampled draft j (DSpark appendix A; `conf_width.py`);
     the exact form stops at the first width that does not improve the rate, which is K3b's rule, run above with the
     calibrated estimates.
@@ -556,7 +556,7 @@ static rows in each of layers 20-39 (+160, rowmap `exact-splitA-varied-sf6-mm.js
     persistent grid (wo_b + seam + router, `/data/scratch/dsv41/r6`, bitwise downstream); re-run on this box today
     (correct at T = 2-8): 38.46 against 36.50 us per layer at T = 4, 38.22 against 36.81 at T = 6 (whole graph, event
     timed): slower, since a flag hop inside one grid costs what the kernel boundary it replaces costs. Closed.
-  - *A CPU-class drafter, live (Carbon round 1 L3):* the `ngram-exact` measurement profile serves `exact` with vLLM's
+  - *A CPU-class drafter, live (review round 1 L3):* the `ngram-exact` measurement profile serves `exact` with vLLM's
     n-gram prompt-lookup drafter (what Grace could run without the target's features; no whole-step graphs or K3b,
     which are DSpark-specific): lil C1 136-144 tok/s at 1.12-1.19 tokens per step (DSpark: ~335 at 2.4); the evaluation
     prompts, eager against DSpark eager: chat 141 / 141, writing 141 / 132, CJK 148 / 141, reasoning 151 / 209, code
@@ -577,12 +577,12 @@ static rows in each of layers 20-39 (+160, rowmap `exact-splitA-varied-sf6-mm.js
     q_a and kv_a are one GEMM already; hc_proj reads the four-stream residual, not the normed layer input, so it cannot
     share it; wo_b + router is dsv41's R6 (slower). A Grace-resident DSpark cannot draft step s+1 before the GPU
     produces the layer 37-39 states of step s's accepted tokens; the CPU-runnable drafter class was served above.
-  - *Consult round 3 (11-23; Carbon's answer in the scratch notes) and its day-1 checks:* most of the drafter's gap to
+  - *Review round 3 (11-23; its answer in the scratch notes) and its day-1 checks:* most of the drafter's gap to
     the top-32 oracle sits at positions 2-7, not 1 (lil: a perfect position 1 alone lifts the chain from 1.40 to 1.85
     accepted drafts, perfect positions 2-7 alone to 2.90), consistent with DSpark seeing the drafted tokens only through
     the rank-256 Markov bias. A causal adapter fed the target embeddings of the two previous drafted tokens
     (`train_mixer.py`, same 52K training steps, early stopping): positions 2-7 held out 0.359 -> 0.358 on lil, +-0.003
-    elsewhere: at this data scale nothing generalizes. Carbon's recipe (DSpark's own layers + a causal mixer distilled on
+    elsewhere: at this data scale nothing generalizes. The review's recipe (DSpark's own layers + a causal mixer distilled on
     50-100M target tokens) is a separate multi-week project. Its other premises checked: MegaMoE at 4 rows with only HBM
     experts already runs ~58.5 us for ~21 experts (~6.6 TB/s, the head's roofline), so a low-row MegaMoE kernel has
     nothing to win; the BF16 verify head's exponents fit 15 contiguous codes + zero for 99.984% of weights, so a lossless
