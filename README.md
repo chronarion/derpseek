@@ -309,8 +309,10 @@ MODEL=/path/to/DeepSeek-V4.1-Flash-1214 DSV41=/path/to/dsv41/engine ./derpseek.s
 ./derpseek.sh status | logs | down
 ```
 
-With no profile named, `up` starts `exact`. The server listens on port 8112 with an OpenAI-compatible API (model names
-`deepseek-v4.1-flash`, `derpseek`, and `deepseek-v4.1-flash-1214` or `-1017` for the release it serves):
+With no profile named, `up` starts `exact`. The server listens on port 8112 with an OpenAI-compatible API. It answers
+to the model names `deepseek-v4.1-flash` (the default, which it reports back), `deepseek`, `DeepSeek-V4.1-Flash`,
+`derpseek` and `deepseek-v4.1-flash-1214` (`-1017` with the older release); a client can use any of them, and the last
+one says which release is loaded:
 
 ```
 curl -s http://127.0.0.1:8112/v1/chat/completions -H 'Content-Type: application/json' \
@@ -357,6 +359,55 @@ with 1.8's uncoded scale factors and its rowmap). Old profile names still work:
 | `tools/make_rowmap.py` | builds a rowmap from routing traces |
 | `tools/draft_shape/` | the prompts and fitting scripts behind the draft reshape and the drafting measurements of 1.10 |
 | `docs/design.md` | the design notes and measurements |
+</details>
+
+## Upgrading from 1017
+
+Moving an install from the 1017 release to 1.12 on 1214 takes three steps:
+
+1. **Get the 1214 weights.** They are as large as 1017's, about 510 GB, so keep room for both during the switch, or
+   delete 1017 first if you will not go back. Derpseek needs them as a directory of real files (the Hugging Face
+   cache's links do not resolve inside the container): download with `--local-dir`, or make hard links from the cache,
+   which take no extra space.
+2. **Update dsv41 to 1.12 or later** (`git pull`, then its `./build.sh` again), **then Derpseek to 1.12** (`git pull`).
+   Derpseek 1.12 refuses to start with an older dsv41.
+3. **Start it with `MODEL` set to the 1214 directory.** The release is detected from the checkpoint's files;
+   `CHECKPOINT=1214` or `CHECKPOINT=1017` sets it by hand.
+
+What clients notice:
+
+- A request that sets no temperature or top_p now gets 1.0 for both, the 1214 model card's (top_p was 0.95).
+- Text in a message or tool result that spells one of the model's special tokens, such as `<think>`, stays plain
+  text, as in DeepSeek's own 1214 code.
+- The model list adds `deepseek-v4.1-flash-1214`; the other names still work.
+- The draft reshape of 1.10 is off with 1214, since it was fitted on 1017's drafter. Only speed can change: every
+  token is still checked against the model.
+
+Nothing else needs rebuilding or clearing: the expert maps are the same for both releases, and cached prompts start
+empty after any restart. To go back, start with `MODEL` set to the 1017 directory again: it runs as in 1.11, draft
+reshape included, plus 1.12's tool-call parser fix.
+
+<details><summary>Commands</summary>
+
+```
+# 1. the 1214 weights as a directory of real files (about 510 GB)
+hf download deepseek-ai/DeepSeek-V4.1-Flash-1214 --local-dir /path/to/DeepSeek-V4.1-Flash-1214
+#    or, if they are already in the Hugging Face cache: hard links (same filesystem, no extra space)
+cp -rlL "$(hf download deepseek-ai/DeepSeek-V4.1-Flash-1214 --quiet)" /path/to/DeepSeek-V4.1-Flash-1214
+
+# 2. the code: dsv41 first, then Derpseek
+cd /path/to/dsv41/engine && git pull && ./build.sh
+cd /path/to/derpseek && git pull
+
+# 3. start; it prints "checkpoint: DeepSeek-V4.1-Flash-1214 (...)", and the model list names the release
+cd /path/to/derpseek/engine
+MODEL=/path/to/DeepSeek-V4.1-Flash-1214 DSV41=/path/to/dsv41/engine ./derpseek.sh up
+curl -s http://127.0.0.1:8112/v1/models
+
+# going back
+MODEL=/path/to/DeepSeek-V4.1-Flash-1017 DSV41=/path/to/dsv41/engine ./derpseek.sh up
+```
+
 </details>
 
 ## Credits
